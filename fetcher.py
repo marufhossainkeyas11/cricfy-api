@@ -11,11 +11,11 @@ HEADERS = {
     "sec-ch-ua-platform": '"Android"',
     "User-Agent": (
         "Mozilla/5.0 (Linux; Android 14; 22071219AI Build/UP1A.231005.007)"
-        " AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.46 Mobile"
+        " AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile"
         " Safari/537.36"
     ),
-    "Accept": "application/json",
-    "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Android WebView";v="158"',
+    "Accept": "application/json, text/plain, */*",
+    "sec-ch-ua": '"Chromium";v="131", "Not_A Brand";v="24", "Android WebView";v="131"',
     "sec-ch-ua-mobile": "?1",
     "Origin": "https://www.hamyra.xyz",
     "X-Requested-With": "mark.via.gp",
@@ -23,6 +23,7 @@ HEADERS = {
     "Sec-Fetch-Mode": "cors",
     "Sec-Fetch-Dest": "empty",
     "Referer": "https://www.hamyra.xyz/",
+    "Accept-Encoding": "gzip, deflate, br",
     "Accept-Language": "en-GB,en-US;q=0.9,en;q=0.8",
 }
 
@@ -61,7 +62,11 @@ def _sort_matches(raw: dict) -> dict:
 
 
 async def fetch_matches() -> dict:
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with httpx.AsyncClient(
+        timeout=15,
+        follow_redirects=True,
+        verify=False,  # some edge servers have cert chain issues
+    ) as client:
         token_res = await client.get(TOKEN_URL, headers=HEADERS)
         token_res.raise_for_status()
         token = _extract_token(token_res.json())
