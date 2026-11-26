@@ -1,49 +1,51 @@
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fetcher import fetch_matches
+import os, time
 
-app = FastAPI(
-    title="Cricfy Private API",
-    description="Personal proxy for hamyra.xyz match data",
-    version="1.0.0",
-)
+app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # lock down to your domains later
-    allow_methods=["GET"],
+    allow_origins=["*"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+_cache = {"data": None, "updated_at": 0}
+CACHE_SECRET = os.environ.get("CACHE_SECRET", "changeme")
+
+
+@app.post("/cache/update")
+async def update_cache(payload: dict, x_secret: str = Header(...)):
+    if x_secret != CACHE_SECRET:
+        raise HTTPException(status_code=401, detail="bad secret")
+    _cache["data"] = payload
+    _cache["updated_at"] = time.time()
+    return {"ok": True, "match_count": len(payload.get("matches", []))}
 
 
 @app.get("/matches")
 async def get_matches(
-    category: str | None = Query(None, description="Filter: Cricket | Football"),
-    live_only: bool = Query(False, description="Return only live matches"),
+    category: str | None = Query(None),
+    live_only: bool = Query(False),
 ):
-    try:
-        data = await fetch_matches()
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
-
-    matches = data.get("matches", [])
-
+    if not _cache["data"]:
+        raise HTTPException(status_code=503, detail="cache empty, pusher not running")
+    
+    matches = _cache["data"].get("matches", [])
     if category:
         matches = [m for m in matches if m.get("category", "").lower() == category.lower()]
     if live_only:
         matches = [m for m in matches if m.get("live")]
-
-    return {**data, "matches": matches, "match_count": len(matches)}
+    
+    return {**_cache["data"], "matches": matches, "match_count": len(matches)}
 
 
 @app.get("/matches/{match_id}")
 async def get_match(match_id: str):
-    try:
-        data = await fetch_matches()
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e))
-
-    match = next((m for m in data["matches"] if m["id"] == match_id), None)
+    if not _cache["data"]:
+        raise HTTPException(status_code=503, detail="cache empty")
+    match = next((m for m in _cache["data"]["matches"] if m["id"] == match_id), None)
     if not match:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return match
@@ -51,4 +53,5 @@ async def get_match(match_id: str):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    age = int(time.time() - _cache["updated_at"]) if _cache["updated_at"] else -1
+    return {"status": "ok", "cache_age_seconds": age}
